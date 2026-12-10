@@ -1,0 +1,38 @@
+data_dir: data
+artifact_dir: artifacts
+
+chunk:
+  size: 512
+  overlap: 64
+  min_size: 40
+
+embedding:
+  backend: auto          # auto | bge | hashing
+  model: BAAI/bge-base-zh-v1.5
+  dim: 768               # 特征哈希降级时的向量维度
+
+retrieval:
+  mode: hybrid           # bm25 | dense | hybrid
+  candidate_k: 50
+  top_k: 5
+  rrf_k: 60
+  rerank: true
+  rerank_model: BAAI/bge-reranker-base
+
+generation:
+  backend: auto          # auto | openai | offline
+  model: deepseek-chat
+  base_url: https://api.deepseek.com/v1
+  api_key_env: DEEPSEEK_API_KEY
+  temperature: 0.2
+  top_p: 0.9
+  max_tokens: 512
+  timeout: 60
+  refusal_threshold: 0.18
+
+experiment:
+  repeats: 3
+  seed: 42
+  chunk_sizes: [256, 512, 1024]
+  retrieval_modes: [bm25, dense, hybrid]
+  rerank_flags: [false, true]

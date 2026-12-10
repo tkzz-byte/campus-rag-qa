@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>校园知识问答 · RAG</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --brand: #2563eb;
+      --brand-soft: #eff6ff;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      line-height: 1.7;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 72px; }
+    header h1 { font-size: 26px; margin: 0 0 6px; }
+    header p { margin: 0; color: var(--muted); font-size: 14px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 22px;
+      margin-top: 24px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    }
+    textarea {
+      width: 100%;
+      min-height: 96px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font: inherit;
+      color: var(--ink);
+      outline: none;
+    }
+    textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+    .row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 12px; }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; }
+    .chip {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--brand); color: var(--brand); }
+    button.primary {
+      border: 0;
+      background: var(--brand);
+      color: #fff;
+      border-radius: 10px;
+      padding: 10px 22px;
+      font: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button.primary:disabled { opacity: 0.6; cursor: wait; }
+    .answer { display: none; }
+    .answer.show { display: block; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      margin-bottom: 10px;
+    }
+    .badge.refused { background: var(--warn-soft); color: var(--warn); }
+    .answer-text { white-space: pre-wrap; }
+    .meta { margin-top: 14px; color: var(--muted); font-size: 13px; }
+    .citations { margin-top: 18px; border-top: 1px dashed var(--line); padding-top: 14px; }
+    .citations h3 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+    .citation {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-size: 13px;
+      background: #fcfdff;
+    }
+    .citation strong { color: var(--brand); }
+    .citation .snippet { color: var(--muted); margin-top: 4px; }
+    .citation { cursor: pointer; transition: border-color 0.15s; }
+    .citation:hover { border-color: var(--brand); }
+    .citation .source { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); color: var(--ink); white-space: pre-wrap; }
+    .citation.open .source { display: block; }
+    .citation .source-link { display: inline-block; margin-top: 8px; color: var(--brand); text-decoration: none; }
+    .citation .source-link:hover { text-decoration: underline; }
+    .modal { position: fixed; inset: 0; background: rgba(17, 24, 39, 0.55); display: none; z-index: 50; padding: 40px 20px; }
+    .modal.show { display: block; }
+    .modal-body { position: relative; max-width: 820px; margin: 0 auto; background: #fff; border-radius: 14px; padding: 24px; max-height: calc(100vh - 80px); overflow: auto; }
+    .modal-body h3 { margin: 0 0 10px; font-size: 17px; }
+    .modal-body .doc { white-space: pre-wrap; font-size: 13.5px; color: var(--ink); }
+    .modal-close { position: absolute; top: 12px; right: 16px; border: 0; background: none; font-size: 22px; line-height: 1; color: var(--muted); cursor: pointer; }
+    .error { color: #b91c1c; }
+    footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>校园知识问答</h1>
+      <p>基于检索增强生成（RAG）：先检索校园文档，再生成带引用的答案；资料不足时明确拒答。</p>
+    </header>
+
+    <section class="panel">
+      <textarea id="question" placeholder="请输入你的问题，例如：国家奖学金的申请条件是什么？"></textarea>
+      <div class="row">
+        <div class="examples" id="examples">
+          <span class="chip">国家奖学金需要什么条件？</span>
+          <span class="chip">转专业什么时候可以申请？</span>
+          <span class="chip">缓考怎么申请？</span>
+          <span class="chip">考试作弊怎么处理？</span>
+          <span class="chip">学位授予需要满足什么条件？</span>
+          <span class="chip">对学校处分不服怎么申诉？</span>
+          <span class="chip">助学贷款怎么申请？</span>
+          <span class="chip">图书馆本科生能借多少本书？</span>
+          <span class="chip">图书逾期一天要交多少钱？</span>
+          <span class="chip">宿舍晚上几点熄灯？</span>
+        </div>
+        <button class="primary" id="submit">提问</button>
+      </div>
+    </section>
+
+    <section class="panel answer" id="answer">
+      <span class="badge" id="badge">已生成</span>
+      <div class="answer-text" id="answer-text"></div>
+      <div class="meta" id="meta"></div>
+      <div class="citations" id="citations"></div>
+    </section>
+
+    <footer>《人工智能导论》课程项目 · 检索增强生成校园问答原型</footer>
+  </div>
+
+  <div class="modal" id="modal">
+    <div class="modal-body">
+      <button class="modal-close" id="modal-close" aria-label="关闭">×</button>
+      <h3 id="modal-title"></h3>
+      <div class="doc" id="modal-doc"></div>
+    </div>
+  </div>
+
+  <script>
+    const input = document.getElementById("question");
+    const submit = document.getElementById("submit");
+    const answerBox = document.getElementById("answer");
+    const badge = document.getElementById("badge");
+    const answerText = document.getElementById("answer-text");
+    const meta = document.getElementById("meta");
+    const citations = document.getElementById("citations");
+
+    document.getElementById("examples").addEventListener("click", (event) => {
+      if (event.target.classList.contains("chip")) {
+        input.value = event.target.textContent;
+        input.focus();
+      }
+    });
+
+    async function ask() {
+      const question = input.value.trim();
+      if (!question) { input.focus(); return; }
+      submit.disabled = true;
+      submit.textContent = "检索中…";
+      try {
+        const response = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "请求失败");
+
+        answerBox.classList.add("show");
+        badge.textContent = data.refused ? "已拒答" : "已生成";
+        badge.className = "badge" + (data.refused ? " refused" : "");
+        answerText.textContent = data.answer;
+        meta.textContent = `生成方式：${data.backend} · 证据覆盖度：${data.coverage} · 响应耗时：${data.latency_ms} ms`;
+
+        citations.innerHTML = "";
+        if (data.citations.length) {
+          const title = document.createElement("h3");
+          title.textContent = "引用来源（点击可查看原文）";
+          citations.appendChild(title);
+          for (const item of data.citations) {
+            citations.appendChild(renderCitation(item));
+          }
+        }
+      } catch (error) {
+        answerBox.classList.add("show");
+        badge.textContent = "出错";
+        badge.className = "badge refused";
+        answerText.innerHTML = `<span class="error">${error.message}</span>`;
+        meta.textContent = "";
+        citations.innerHTML = "";
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "提问";
+      }
+    }
+
+    submit.addEventListener("click", ask);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) ask();
+    });
+
+    function renderCitation(item) {
+      const box = document.createElement("div");
+      box.className = "citation";
+      box.title = "点击展开原文片段";
+      box.innerHTML = `<strong>[${item.ref}]</strong> 《${item.title}》 · ${item.section}
+        <div class="snippet">${item.snippet}</div>
+        <div class="source"></div>`;
+      box.addEventListener("click", async () => {
+        if (box.classList.contains("open")) {
+          box.classList.remove("open");
+          return;
+        }
+        const panel = box.querySelector(".source");
+        if (!panel.dataset.loaded) {
+          panel.textContent = "原文加载中…";
+          try {
+            const response = await fetch(`/api/chunk/${encodeURIComponent(item.chunk_id)}`);
+            const chunk = await response.json();
+            if (!response.ok) throw new Error(chunk.error || "加载失败");
+            panel.textContent = chunk.text;
+            const link = document.createElement("a");
+            link.className = "source-link";
+            link.href = "#";
+            link.textContent = "查看整份文件 →";
+            link.addEventListener("click", (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              openDocument(item.title, chunk.doc_id);
+            });
+            panel.appendChild(link);
+            panel.dataset.loaded = "1";
+          } catch (error) {
+            panel.textContent = `原文加载失败：${error.message}`;
+          }
+        }
+        box.classList.add("open");
+      });
+      return box;
+    }
+
+    async function openDocument(title, docId) {
+      const modal = document.getElementById("modal");
+      document.getElementById("modal-title").textContent = `《${title}》全文`;
+      const docEl = document.getElementById("modal-doc");
+      docEl.textContent = "加载中…";
+      modal.classList.add("show");
+      try {
+        const response = await fetch(`/api/document/${encodeURIComponent(docId)}`);
+        const data = await response.json();
+        docEl.textContent = response.ok ? data.content : data.error;
+      } catch (error) {
+        docEl.textContent = `加载失败：${error.message}`;
+      }
+    }
+
+    const modal = document.getElementById("modal");
+    document.getElementById("modal-close").addEventListener("click", () => modal.classList.remove("show"));
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) modal.classList.remove("show");
+    });
+  </script>
+</body>
+</html>
